@@ -207,10 +207,39 @@ function sourceLink(index, label) {
   return `<a href="${escaped(sources[index])}" target="_blank" rel="noopener noreferrer">${escaped(label)}</a>`;
 }
 
+function introducedEvidence(record, code, source) {
+  const country = `${regionName(code)} (${code})`;
+  const detail = record.introducedDetails?.[code];
+  if (!detail) return `<li><span>${escaped(country)}</span>${sourceLink(source, "Beleg")}</li>`;
+  const glonaf = Boolean(detail.status);
+  const citation = glonaf && data.glonafReferences[detail.reference];
+  const limitedCitation = glonaf && (!citation || /communication|unpublished/i.test(citation));
+  const content = glonaf ? `
+    <p><b>GloNAF-Status</b> · ${detail.status === "Naturalized" ? "Eingebürgert" : "Invasiv und eingebürgert"}</p>
+    <p><b>Fundstelle</b> · CSV-Datensatz-ID ${escaped(detail.record)}, Gebiet ${escaped(detail.region)}, Liste ${escaped(detail.list)}, Quellen-ID ${escaped(detail.reference)}</p>
+    <p><b>Originalquelle laut GloNAF</b> · ${escaped(citation || "Für diese Quellen-ID fehlt eine bibliografische Angabe.")}</p>
+    <p>${limitedCitation ? "Die Originalquelle ist anhand der Angabe nur eingeschränkt nachprüfbar. " : ""}Für diese Einstufung wurde der GloNAF-Datensatz ausgewertet. Eine Einzelprüfung der Originalquelle steht aus.</p>
+    <p>${sourceLink(source, "GloNAF-Vorkommen als CSV öffnen")} · ${escaped(detail.version)}</p>`
+    : `<p><b>Fundstelle</b> · ${escaped(detail.record || detail.version)}</p>
+       <p lang="en">${escaped(detail.reason)}</p>
+       <p>${sourceLink(source, "Zum Quellenbeleg")} · ${escaped(detail.version)}</p>`;
+  const mapping = detail.mappingUrl?.startsWith("https://")
+    ? `<p><a href="${escaped(detail.mappingUrl)}" target="_blank" rel="noopener noreferrer">Beleg zur Gebietszuordnung</a> · ${escaped(detail.mapping)}</p>`
+    : "";
+  return `<li><details class="establishment-evidence">
+    <summary><span>${escaped(country)}</span><span class="evidence-link">Beleg</span></summary>
+    <div class="evidence-content">
+      <p><b>Nachweisgebiet</b> · ${escaped(detail.area)}</p>
+      ${content}${mapping}
+    </div>
+  </details></li>`;
+}
+
 function countryList(record, key, heading) {
   const items = record[key];
-  const list = items.length ? `<ul class="dialog-list">${items.map(([code, source]) => `
-    <li><span>${escaped(regionName(code))} (${code})</span>${sourceLink(source, "Beleg")}</li>`
+  const list = items.length ? `<ul class="dialog-list">${items.map(([code, source]) => key === "introduced"
+    ? introducedEvidence(record, code, source)
+    : `<li><span>${escaped(regionName(code))} (${code})</span>${sourceLink(source, "Beleg")}</li>`
   ).join("")}</ul>` : `<p class="subtle">${record.identity ? "Artzuordnung offen." : "Kein Land mit ausreichendem Beleg."}</p>`;
   return `<section><h3>${heading} ${items.length ? "· " + fmt(items.length) : ""}</h3>${list}</section>`;
 }
@@ -282,6 +311,7 @@ get("country-rank").addEventListener("click", event => {
 get("results").addEventListener("click", event => {
   const button = event.target.closest("button[data-row], button[data-cites-row]");
   if (!button) return;
+  button.focus({preventScroll: true});
   if (button.dataset.citesRow) showCites(records[Number(button.dataset.citesRow) - 2]);
   else showDetail(records[Number(button.dataset.row) - 2], button.dataset.occurrence);
 });

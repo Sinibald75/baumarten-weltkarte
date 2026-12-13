@@ -2727,6 +2727,11 @@ window.BAUMARTEN_MAP = {
       "code": "MO",
       "x": 795.2,
       "y": 212.9
+    },
+    {
+      "code": "UM",
+      "x": 301.7,
+      "y": 224.5
     }
   ],
   "labels": {
@@ -2959,6 +2964,7 @@ window.BAUMARTEN_MAP = {
     "TZ": "Tansania",
     "UA": "Ukraine",
     "UG": "Uganda",
+    "UM": "Amerikanische Überseeinseln",
     "US": "Vereinigte Staaten",
     "UY": "Uruguay",
     "UZ": "Usbekistan",
