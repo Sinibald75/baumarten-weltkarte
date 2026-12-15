@@ -17,6 +17,8 @@ const citesAppendices = {
   III: "Ein Vertragsstaat hat die Art für Anhang III gemeldet und bittet andere Staaten um Hilfe bei der Handelskontrolle. Welches Dokument erforderlich ist, richtet sich nach dem Herkunftsland.",
 };
 const citesNotes = {
+  P6: "Die Ausnahme betrifft lebende, künstlich vermehrte Hybriden und Kultivare von Taxus cuspidata in Töpfen oder anderen kleinen Behältern. Jede Sendung braucht ein Etikett oder Dokument mit dem Namen der betreffenden Taxa und dem Wortlaut „artificially propagated“.",
+  P7: "Für kommerzielle Zwecke gilt eine Nullquote für die Ausfuhr von Exemplaren, die der Natur entnommen wurden.",
   "#2": "Erfasst Teile und Erzeugnisse. Ausgenommen sind Samen, Pollen und für den Einzelhandel fertig verpackte Produkte.",
   "#4": "Erfasst Teile und Erzeugnisse mit mehreren Ausnahmen, beispielsweise für bestimmte Samen, Pollen oder sterile Gewebekulturen. Die Details hängen teilweise von der Art und Herkunft ab.",
   "#5": "Erfasst Stammholz, Schnittholz und Furnierblätter.",
@@ -26,7 +28,7 @@ const citesNotes = {
   "#11": "Erfasst Stammholz, Schnittholz, Furnierblätter, Sperrholz, Pulver und Extrakte. Fertigprodukte mit solchen Extrakten als Zutat, etwa Duftstoffe, sind ausgenommen.",
   "#12": "Erfasst Stammholz, Schnittholz, Furnierblätter, Sperrholz und Extrakte. Fertigprodukte mit solchen Extrakten als Zutat, etwa Duftstoffe, sind ausgenommen.",
   "#14": "Erfasst Teile und Erzeugnisse. Zu den Ausnahmen zählen Samen, Pollen, Blätter und Früchte. Die Ausnahme für Einzelhandelsware hat eigene Grenzen, etwa bei Holzspänen und Schnitzereien.",
-  "#15": "Erfasst grundsätzlich Teile und Erzeugnisse. Zu den Ausnahmen zählen Blätter, Blüten, Pollen, Früchte, Samen und fertige Musikinstrumente samt fertigen Teilen und Zubehör. Für Fertigwaren gibt es eine 10-kg-Regel für den Anteil des gelisteten Holzes. Für bestimmte Arten und Herkünfte gelten die in der Anmerkung genannten Sonderregeln.",
+  "#15": "Erfasst grundsätzlich Teile und Erzeugnisse. Zu den Ausnahmen zählen Blätter, Blüten, Pollen, Früchte, Samen und fertige Musikinstrumente samt fertigen Teilen und Zubehör. Die Ausnahme für Fertigwaren gilt bis zu 10 kg Holz der gelisteten Arten pro Sendung. Für Teile und Erzeugnisse von Dalbergia cochinchinensis gilt #4. Für Teile und Erzeugnisse von Dalbergia-Arten mit Ursprung in Mexiko und Ausfuhr aus Mexiko gilt #6.",
   "#17": "Erfasst Stammholz, Schnittholz, Furnierblätter, Sperrholz und weiterbearbeitetes Holz im Sinne des Anhangs.",
 };
 
@@ -36,6 +38,7 @@ function escaped(text) {
   })[char]);
 }
 
+const recordByRow = new Map(records.map(record => [record.row, record]));
 const counts = new Map();
 for (const record of records) {
   record.searchText = [record.species, record.accepted, record.common || ""].join(" ").toLocaleLowerCase("de");
@@ -65,7 +68,7 @@ for (const code of [...allCountries].sort((a, b) => collator.compare(regionName(
 }
 
 function segment(cssClass, value, total) {
-  return `<i class="${cssClass}" style="width:${100 * value / total}%"></i>`;
+  return `<i class="${cssClass}" style="width:${100 * value / Math.max(1, total)}%"></i>`;
 }
 
 function renderRanking() {
@@ -77,9 +80,13 @@ function renderRanking() {
   }).filter(item => item.total)
     .sort((a, b) => b.total - a.total || collator.compare(regionName(a.code), regionName(b.code)))
     .slice(0, 8);
-  const ceiling = rank[0].total;
   get("rank-legend").children[0].hidden = mode === "introduced";
   get("rank-legend").children[1].hidden = mode === "native";
+  if (!rank.length) {
+    get("country-rank").innerHTML = '<p class="subtle">Keine belegten Zuordnungen in dieser Ansicht.</p>';
+    return;
+  }
+  const ceiling = rank[0].total;
   get("country-rank").innerHTML = rank.map(item => {
     const label = regionName(item.code);
     const breakdown = mode === "both"
@@ -117,10 +124,14 @@ function renderComparison() {
 function citesLabel(value) {
   if (value === "No listing found") return "Keine Listung gefunden";
   if (value === "Not verified") return "Offen";
-  return value.replace("African populations only", "nur afrikanische Populationen")
+  return value.replace("Party: ", "Meldende Vertragspartei · ")
+    .replace("Genus: ", "Gattung · ")
+    .replace("African populations only", "nur afrikanische Populationen")
     .replace("Madagascar populations only", "nur Populationen auf Madagaskar")
     .replace("Neotropical populations only", "nur neotropische Populationen")
-    .replace("Russian Federation", "Russland");
+    .replace("Russian Federation", "Russland")
+    .replace("South Africa", "Südafrika")
+    .replace("Seychelles", "Seychellen");
 }
 
 function citesButton(record) {
@@ -130,8 +141,12 @@ function citesButton(record) {
 
 function showCites(record) {
   const [appendix, ...rest] = record.cites.split(" · ");
-  const note = rest.find(part => part.startsWith("#"));
-  const scope = rest.filter(part => !part.startsWith("#")).join(" · ");
+  const notes = rest.filter(part => /^(#|P)\d+$/.test(part));
+  const genus = rest.find(part => part.startsWith("Genus: "))?.slice(7);
+  const legacyParty = appendix === "III" && rest.find(part => ["Russian Federation", "Nepal", "Seychelles", "South Africa"].includes(part));
+  const party = rest.find(part => part.startsWith("Party: "))?.slice(7) || legacyParty;
+  const scope = rest.filter(part => !notes.includes(part) && !part.startsWith("Genus: ")
+    && !part.startsWith("Party: ") && part !== legacyParty).join(" · ");
   const title = citesAppendices[appendix] ? "Anhang " + appendix : citesLabel(appendix);
   const intro = citesAppendices[appendix] || (appendix === "No listing found"
     ? "Beim Abgleich mit der geprüften Fassung wurde kein passender CITES-Eintrag gefunden. CITES betrifft den internationalen Handel. Nationale Schutzvorschriften werden gesondert beurteilt."
@@ -140,8 +155,10 @@ function showCites(record) {
   get("detail-title").textContent = record.species;
   get("detail-body").innerHTML = `<div class="cites-explanation">
     <section><h3>${escaped(title)}</h3><p>${escaped(intro)}</p></section>
+    ${party ? `<section><h3>Meldende Vertragspartei</h3><p>${escaped(citesLabel(party))}. Der Staat hat die Listung beantragt. Daraus allein folgt keine Beschränkung auf Populationen dieses Landes.</p></section>` : ""}
+    ${genus ? `<section><h3>Regel für die Gattung ${escaped(genus)}</h3><p>Ob die konkrete Art und Herkunft unter diese Regel fallen, muss gesondert geprüft werden.</p></section>` : ""}
     ${scope ? `<section><h3>Geografischer Geltungsbereich</h3><p>${escaped(citesLabel(scope))}. Für die Anwendung ist die Herkunft maßgeblich.</p></section>` : ""}
-    ${note ? `<section><h3>Anmerkung ${escaped(note)}</h3><p>${escaped(citesNotes[note] || "Die Anmerkung bestimmt, welche Teile und Erzeugnisse erfasst sind. Details stehen in den geprüften Anhängen.")}</p></section>` : ""}
+    ${notes.map(note => `<section><h3>Anmerkung ${escaped(note)}</h3><p>${escaped(citesNotes[note] || "Die Bedingungen dieser Anmerkung stehen in den geprüften Anhängen.")}</p></section>`).join("")}
     <p class="cites-sources"><a href="${publishedCites}" target="_blank" rel="noopener noreferrer">Geprüfte Anhänge und Anmerkungen (5. März 2026)</a> · <a href="${howCitesWorks}" target="_blank" rel="noopener noreferrer">CITES erklärt die Anhänge</a></p>
   </div>`;
   if (!get("detail").open) get("detail").showModal();
@@ -175,6 +192,7 @@ function showRows() {
   const matches = records.filter(record => {
     const nameMatches = asRow === null ? record.searchText.includes(query) : record.row === asRow;
     if (!nameMatches) return false;
+    if (mode === "notes") return record.statusNotes?.some(note => !country || note.code === country);
     if (!country && mode === "both") return true;
     const isNative = occurrenceMatches(record, "native", country);
     const isIntroduced = occurrenceMatches(record, "introduced", country);
@@ -192,6 +210,7 @@ function showRows() {
     <tr>
       <td>${record.row}</td>
       <td><button class="table-name" type="button" data-row="${record.row}">${escaped(record.species)}</button>
+        ${record.statusNotes?.length ? '<span class="alias">Prüfhinweis im Artprofil</span>' : ""}
         ${record.accepted !== record.species ? `<span class="alias">${record.identity ? "Artzuordnung offen" : escaped(record.accepted)}</span>` : ""}</td>
       <td class="count">${countButton(record, "native")}</td>
       <td class="count">${countButton(record, "introduced")}</td>
@@ -230,9 +249,47 @@ function introducedEvidence(record, code, source) {
     <summary><span>${escaped(country)}</span><span class="evidence-link">Beleg</span></summary>
     <div class="evidence-content">
       <p><b>Nachweisgebiet</b> · ${escaped(detail.area)}</p>
+      ${detail.taxonMapping ? `<p><b>Abgleich des Artnamens</b> · ${escaped(detail.taxonMapping)}</p>` : ""}
       ${content}${mapping}
     </div>
   </details></li>`;
+}
+
+function disputedSources(note) {
+  if (!note.records) return `<p>${escaped(note.record)}</p>`;
+  const refs = new Set(note.records.map(r => r.reference));
+  const rows = note.records.map(r => `<li>${escaped(r.area)} · CSV-ID ${escaped(r.id)} · Gebiet ${escaped(r.region)} · Liste ${escaped(r.list)} · Quelle ${escaped(r.reference)}</li>`);
+  const citations = [...refs].map(id => `<p>Quelle ${escaped(id)} · ${escaped(data.glonafReferences[id] || "Literaturangabe fehlt")}</p>`);
+  return `<details class="note-sources"><summary>GloNAF-Fundstellen (${rows.length})</summary>
+    <ul>${rows.join("")}</ul>${citations.join("")}</details>`;
+}
+
+function statusNotes(record) {
+  if (!record.statusNotes?.length) return "";
+  const filter = get("country").value;
+  return `<section class="review-notes"><h3>Prüfhinweise zur Einführung</h3>${record.statusNotes.map(note => {
+    const included = occurrenceMatches(record, "introduced", note.code);
+    const verdict = included ? "Regional belegt und mitgezählt" : "Offen und nicht mitgezählt";
+    const explanation = {
+      national: included
+        ? "Die regionale Flora bestätigt die Einbürgerung in Nordrhein-Westfalen. Die nationale Liste stuft das Vorkommen als unbeständig ein."
+        : (note.code === "NZ" ? "Die Landesliste von 2026 beschreibt ein gelegentliches Vorkommen. Der ältere Einbürgerungsbeleg bleibt im Prüfprotokoll erhalten."
+          : "Die neuere Landesquelle bestätigt keine dauerhafte Einbürgerung. Der ältere Beleg reicht deshalb nicht aus."),
+      native: "Die Art ist in diesem Land möglicherweise heimisch. Für eine zusätzliche Einführung müssen getrennte Populationen nachgewiesen sein.",
+      uncertain: "Die Quelle unterscheidet hier nur unzureichend zwischen Kultur, gelegentlichen Funden und dauerhaft wildlebenden Beständen.",
+      taxon: "Die gemeldeten Pflanzennamen lassen sich dieser Art nicht zweifelsfrei zuordnen.",
+      region: "Artname und Gebiet widersprechen sich in der Quelle. Die Meldung bleibt bis zur Klärung offen.",
+    }[note.kind];
+    return `<details data-note-country="${escaped(note.code)}" class="establishment-evidence" ${note.code === filter ? "open" : ""}>
+      <summary>${escaped(regionName(note.code))} · ${verdict}</summary>
+      <div class="evidence-content">
+        <p>${escaped(explanation)}</p>
+        ${disputedSources(note)}
+        <p lang="en">${escaped(note.reason)}</p>
+        <p>${sourceLink(note.source, "Quellenbeleg")} · ${escaped(note.version)}</p>
+        ${note.prior ? `<p>Abweichender älterer Beleg · ${escaped(note.prior)}</p>` : ""}
+      </div></details>`;
+  }).join("")}</section>`;
 }
 
 function countryList(record, key, heading) {
@@ -248,7 +305,8 @@ function showDetail(record, occurrence) {
   get("detail-row").textContent = "Excel-Zeile " + record.row;
   get("detail-title").textContent = record.species;
   if (occurrence) {
-    get("detail-body").innerHTML = countryList(record, occurrence, occurrenceLabels[occurrence]);
+    get("detail-body").innerHTML = countryList(record, occurrence, occurrenceLabels[occurrence])
+      + (occurrence === "introduced" ? statusNotes(record) : "");
     get("detail").showModal();
     return;
   }
@@ -266,6 +324,7 @@ function showDetail(record, occurrence) {
   </div>
   ${record.native.length || record.introduced.length
     ? `<button class="flat-button profile-map" type="button" data-record-map="${record.row}">Verbreitung auf der Karte zeigen</button>` : ""}
+  ${statusNotes(record)}
   <div class="dialog-countries">
     ${countryList(record, "native", "Heimisch")}
     ${countryList(record, "introduced", "Etabliert eingeführt")}
@@ -312,8 +371,8 @@ get("results").addEventListener("click", event => {
   const button = event.target.closest("button[data-row], button[data-cites-row]");
   if (!button) return;
   button.focus({preventScroll: true});
-  if (button.dataset.citesRow) showCites(records[Number(button.dataset.citesRow) - 2]);
-  else showDetail(records[Number(button.dataset.row) - 2], button.dataset.occurrence);
+  if (button.dataset.citesRow) showCites(recordByRow.get(Number(button.dataset.citesRow)));
+  else showDetail(recordByRow.get(Number(button.dataset.row)), button.dataset.occurrence);
 });
 get("dialog-close").addEventListener("click", () => get("detail").close());
 
@@ -613,11 +672,43 @@ worldMap.addEventListener("pointerup", stopDrag);
 worldMap.addEventListener("pointercancel", stopDrag);
 worldMap.addEventListener("lostpointercapture", stopDrag);
 worldMap.addEventListener("pointerleave", clearMapHover);
+function toggleCountry(code) {
+  if (mapState.code === code) clearMapCountry();
+  else selectMapCountry(code);
+}
+
 worldMap.addEventListener("click", event => {
   const code = event.target.dataset.code;
   if (suppressClick || !code) return;
-  if (mapState.code === code) clearMapCountry();
-  else selectMapCountry(code);
+  // Small islands may share the same screen pixels, especially on a phone.
+  // Show the real intersecting territories rather than taking SVG paint order.
+  if (event.detail && event.target.matches(".map-marker")) {
+    const hits = new Set([code]);
+    // WebKit can truncate a fractional pointer location to the top left
+    // of its CSS pixel. Include markers touching that pixel, even at 390 px.
+    for (const shape of document.elementsFromPoint(event.clientX, event.clientY)) {
+      if (shape.matches("#world-map [data-code]")) hits.add(shape.dataset.code);
+    }
+    for (const marker of worldMap.querySelectorAll(".map-marker[data-code]")) {
+      const box = marker.getBoundingClientRect();
+      const dx = Math.max(0, Math.abs(box.x + box.width / 2 - event.clientX - 0.5) - 0.5);
+      const dy = Math.max(0, Math.abs(box.y + box.height / 2 - event.clientY - 0.5) - 0.5);
+      if (Math.hypot(dx, dy) <= box.width / 2) hits.add(marker.dataset.code);
+    }
+    if (hits.size > 1) {
+      clearMapHover();
+      get("detail-row").textContent = "Weltkarte · überlappende Gebiete";
+      get("detail-title").textContent = "Welches Gebiet meinst du?";
+      get("detail-body").innerHTML = `<ul class="dialog-list">${[...hits]
+        .sort((a,b) => collator.compare(regionName(a), regionName(b)))
+        .map(key => `<li><button type="button" class="flat-button" data-choose-country="${escaped(key)}">
+          ${escaped(regionName(key))} (${key})${mapState.code === key ? " abwählen" : ""}
+        </button></li>`).join("")}</ul>`;
+      get("detail").showModal();
+      return;
+    }
+  }
+  toggleCountry(code);
 });
 worldMap.addEventListener("wheel", event => {
   if (!event.ctrlKey && !event.metaKey) return;
@@ -662,14 +753,21 @@ get("map-all-taxa").addEventListener("click", () => {
   get("map-country").focus({preventScroll: true});
 });
 get("detail-body").addEventListener("click", event => {
+  const choice = event.target.closest("button[data-choose-country]");
+  if (choice) {
+    get("detail").close();
+    toggleCountry(choice.dataset.chooseCountry);
+    get("map-country").focus({preventScroll: true});
+    return;
+  }
   const button = event.target.closest("button[data-record-map], button[data-cites-row]");
   if (!button) return;
   if (button.dataset.citesRow) {
-    showCites(records[Number(button.dataset.citesRow) - 2]);
+    showCites(recordByRow.get(Number(button.dataset.citesRow)));
     return;
   }
   get("detail").close();
-  showTaxonOnMap(records[Number(button.dataset.recordMap) - 2]);
+  showTaxonOnMap(recordByRow.get(Number(button.dataset.recordMap)));
 });
 
 mountGeometry();
